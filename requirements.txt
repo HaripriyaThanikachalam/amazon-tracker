@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+sqlalchemy
+aiosqlite
+jinja2
+httpx
+python-dotenv
+python-multipart

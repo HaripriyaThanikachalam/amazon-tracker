@@ -1,0 +1,30 @@
+69312d77d0350dd2bc2958fe
+
+https://api.scrapingdog.com/amazon/product?api_key=69312d77d0350dd2bc2958fe&domain=ae&asin=B0FBM6QRD9
+
+
+mkdir amazon-ae-tracker && cd amazon-ae-tracker
+python -m venv venv
+venv\Scripts\activate
+pip install fastapi uvicorn[standard] sqlalchemy aiosqlite httpx pandas python-dotenv htmx jinja2
+mkdir templates static
+
+REM Create all Python files (empty)
+type nul > .env
+type nul > main.py
+type nul > models.py
+type nul > scraping_client.py
+
+REM Create HTML file inside templates
+type nul > templates\index.html
+
+REM Verify structure (optional)
+tree /f
+
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
+
+
+
+mkdir templates static/js static/css
+touch .env main.py models.py db.py scraping_client.py

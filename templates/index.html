@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <title>Amazon.ae Price Tracker</title>
+    <style>
+        body {
+            font-family: Arial;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+
+        .product {
+            border: 1px solid #ddd;
+            padding: 20px;
+            margin: 15px 0;
+            border-radius: 8px;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .price-current {
+            font-size: 24px;
+            font-weight: bold;
+            color: #ff6b6b;
+            margin: 10px 0;
+        }
+
+        .price-history {
+            height: 300px;
+            margin: 15px 0;
+            border: 1px solid #eee;
+            border-radius: 4px;
+        }
+
+        input,
+        button {
+            padding: 12px;
+            margin: 5px;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+
+        input {
+            border: 1px solid #ddd;
+            width: 220px;
+        }
+
+        button {
+            background: #ff6b6b;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #ff5252;
+        }
+
+        .status {
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+
+        .no-products {
+            text-align: center;
+            color: #666;
+            padding: 60px;
+        }
+
+        .price-target {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .reset-btn {
+            background: #6c757d;
+            margin: 10px 0;
+        }
+
+        .reset-btn:hover {
+            background: #5a6268;
+        }
+
+        form {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🛒 Amazon.ae Price Tracker</h1>
+
+    <form hx-post="/add-product" hx-target="#status">
+        <input name="asin" placeholder="B0FBM6QRD9" required maxlength="10">
+        <input name="target_price" type="number" step="0.01" placeholder="Target AED">
+        <button type="submit">+ Track Product</button>
+    </form>
+
+    <div id="status" class="status"></div>
+
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button hx-post="/check-prices" hx-target="#status" class="status success">
+            🔄 Update All Prices
+        </button>
+        <button hx-post="/reset-db" hx-target="#status" class="reset-btn">
+            🗑️ Reset Database
+        </button>
+    </div>
+
+    <div id="products">
+        {% if products %}
+        {% for product in products %}
+        <div class="product">
+            <h3>{{ product.title[:60] }}... <small>({{ product.asin }})</small></h3>
+            <div class="price-current">AED {{ "%.2f"|format(product.current_price) }}</div>
+            {% if product.target_price %}
+            <div class="price-target">🎯 Target: AED {{ "%.2f"|format(product.target_price) }}</div>
+            {% endif %}
+            <div id="chart-{{ product.asin }}" class="price-history"></div>
+            <button hx-get="/product/{{ product.asin }}" hx-target="#chart-{{ product.asin }}" hx-swap="innerHTML">
+                📈 Show Price Chart
+            </button>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="no-products">
+            <h3>No products being tracked</h3>
+            <p>Enter an ASIN above to start tracking Amazon.ae prices!</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        // SUCCESS/ERROR MESSAGE HANDLER
+        document.body.addEventListener('htmx:afterRequest', function (evt) {
+            if (evt.detail.xhr.getResponseHeader('content-type')?.includes('application/json')) {
+                try {
+                    const response = JSON.parse(evt.detail.xhr.responseText);
+                    if (response.message) {
+                        const statusDiv = document.getElementById('status');
+                        statusDiv.textContent = response.message;
+                        if (response.message.startsWith('✅')) {
+                            statusDiv.className = 'status success';
+                        } else if (response.message.startsWith('⚠️') || response.message.startsWith('🗑️')) {
+                            statusDiv.className = 'status error';
+                        } else {
+                            statusDiv.className = 'status';
+                        }
+                        // Auto-hide after 5 seconds
+                        setTimeout(() => {
+                            statusDiv.textContent = '';
+                            statusDiv.className = 'status';
+                        }, 5000);
+                    }
+                } catch (e) {
+                    console.error('JSON parse error:', e);
+                }
+            }
+        });
+
+        // TARGET PRICE LINE CHART ✅
+        document.body.addEventListener('htmx:afterSwap', (e) => {
+            if (e.detail.target.id.startsWith('chart-')) {
+                try {
+                    const response = JSON.parse(e.detail.xhr.responseText);
+                    const chartData = response.chart_data || [];
+                    const targetPrice = response.target_price;
+                    const canvas = document.createElement('canvas');
+                    e.detail.target.innerHTML = '';
+                    e.detail.target.appendChild(canvas);
+                    const ctx = canvas.getContext('2d');
+
+                    if (chartData.length > 0) {
+                        const labels = chartData.map(d => new Date(d.date).toLocaleDateString());
+                        const priceData = chartData.map(d => d.price);
+
+                        const datasets = [{
+                            label: 'Price (AED)',
+                            data: priceData,
+                            borderColor: '#ff6b6b',
+                            backgroundColor: 'rgba(255,107,107,0.1)',
+                            fill: true,
+                            tension: 0.4,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        }];
+
+                        // DASHED GREEN TARGET LINE
+                        if (targetPrice !== null && targetPrice > 0) {
+                            datasets.push({
+                                label: 'Target Price',
+                                data: new Array(chartData.length).fill(targetPrice),
+                                borderColor: '#4caf50',
+                                backgroundColor: 'rgba(76,175,80,0.1)',
+                                borderDash: [8, 4],
+                                fill: false,
+                                pointRadius: 0,
+                                borderWidth: 2,
+                                tension: 0
+                            });
+                        }
+
+                        new Chart(ctx, {
+                            type: 'line',
+                            data: { labels, datasets },
+                            options: {
+                                responsive: true,
+                                interaction: { intersect: false },
+                                plugins: {
+                                    legend: { position: 'top' },
+                                    tooltip: {
+                                        callbacks: {
+                                            label: ctx => `AED ${ctx.parsed.y.toFixed(2)}`
+                                        }
+                                    }
+                                },
+                                scales: {
+                                    y: {
+                                        beginAtZero: false,
+                                        ticks: { callback: value => `AED ${value}` }
+                                    },
+                                    x: { ticks: { maxRotation: 45 } }
+                                }
+                            }
+                        });
+                    } else {
+                        e.detail.target.innerHTML = '<p>No price data available</p>';
+                    }
+                } catch (error) {
+                    console.error('Chart error:', error);
+                    e.detail.target.innerHTML = '<p>Error loading chart</p>';
+                }
+            }
+        });
+    </script>
+</body>
+
+</html>
